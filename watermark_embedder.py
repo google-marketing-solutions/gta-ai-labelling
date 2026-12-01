@@ -41,6 +41,8 @@ _VIDEO_EXTENSIONS = frozenset(
 # when re-encoding after badge overlay.
 _DEFAULT_IMAGE_QUALITY = 95
 _DEFAULT_VIDEO_CRF = 16
+_BADGE_BASE_PADDING_PX = 8
+_BADGE_BASE_CORNER_RADIUS_PX = 4
 
 _METADATA_SUPPORTED_IMAGE_EXTS = frozenset(
     {'.jpg', '.jpeg', '.png', '.webp', '.tiff'}
@@ -142,21 +144,20 @@ def _create_ai_watermark_badge(
     text_color: tuple[int, int, int, int] = (255, 255, 255, 255),
     bg_color: tuple[int, int, int, int] = (0, 0, 0, 153),
 ) -> Image.Image:
-  """Creates an RGBA PIL Image containing the AI watermark badge.
+  """Creates an RGBA PIL Image containing the burned-in AI disclosure badge.
 
-  Badge Spec:
-  - Icon: 12x12px circled 'i' info icon
-  - Text: "AI", 12px Roboto Medium (weight 500), line-height 16px
-  - Gap between icon & text: 2px
-  - Background: 60% opacity black (#000, alpha 153)
-  - Total size: ~26px width x 16px height (at 1.0 scale)
+  Badge Spec (burned-in AI disclosure label):
+  - Text: "AI", 12px Roboto Medium, white (#FFF), no clickable info icon
+  - Padding: 8px on all sides (scaled for resolution)
+  - Background: 60% opacity black (#000, alpha 153), rounded rectangle
+    (4px corner radius at 1.0 scale)
 
   Args:
     text: Text label to draw (default 'AI').
     base_font_size: Base font size in pixels (default 12).
     scale: Scaling factor for resolution adjustment.
-    text_color: RGBA color tuple for text and icon.
-    bg_color: RGBA color tuple for rounded pill background.
+    text_color: RGBA color tuple for the label text.
+    bg_color: RGBA color tuple for the rounded rectangle background.
 
   Returns:
     PIL Image in RGBA mode with transparency.
@@ -164,67 +165,32 @@ def _create_ai_watermark_badge(
   scaled_font_size = max(10, int(base_font_size * scale))
   font = _get_watermark_font(scaled_font_size)
 
-  # Exact spec dimensions (scaled for resolution)
-  icon_size = max(10, int(12 * scale))  # 12x12px
-  gap = max(1, int(2 * scale))  # 2px gap per UX spec
-  padding_x = max(2, int(3 * scale))  # 3px side padding (~26px total width)
-  padding_y = max(
-      1, int(2 * scale)
-  )  # 2px top/bottom padding (16px total height)
+  padding = max(1, round(_BADGE_BASE_PADDING_PX * scale))
+  corner_radius = max(1, round(_BADGE_BASE_CORNER_RADIUS_PX * scale))
 
-  # Measure text bounding box
+  # Measure tight text bounding box so padding is uniform on all four sides.
   dummy_img = Image.new('RGBA', (1, 1))
   dummy_draw = ImageDraw.Draw(dummy_img)
   bbox = dummy_draw.textbbox((0, 0), text, font=font)
   text_w = int(bbox[2] - bbox[0])
   text_h = int(bbox[3] - bbox[1])
 
-  content_w = icon_size + gap + text_w
-  content_h = max(icon_size, text_h)
-
-  badge_w = content_w + (padding_x * 2)
-  badge_h = max(int(16 * scale), content_h + (padding_y * 2))
-  corner_radius = badge_h // 2
+  badge_w = text_w + (padding * 2)
+  badge_h = text_h + (padding * 2)
+  corner_radius = min(corner_radius, min(badge_w, badge_h) // 2)
 
   badge = Image.new('RGBA', (badge_w, badge_h), (0, 0, 0, 0))
   draw = ImageDraw.Draw(badge)
 
-  # Draw background pill shape (60% opacity black)
+  # Draw rounded rectangle background (60% opacity black).
   draw.rounded_rectangle(
       [(0, 0), (badge_w - 1, badge_h - 1)],
       radius=corner_radius,
       fill=bg_color,
   )
 
-  # Draw info icon (12x12px circled 'i')
-  icon_x = padding_x
-  icon_y = (badge_h - icon_size) // 2
-  icon_rect = [icon_x, icon_y, icon_x + icon_size - 1, icon_y + icon_size - 1]
-  stroke_w = max(1, int(1.5 * scale))
-
-  # Outer 12x12 circle
-  draw.ellipse(icon_rect, outline=text_color, width=stroke_w)
-
-  # 'i' inside the circle (dot + line)
-  dot_r = max(1, int(1 * scale))
-  dot_cx = icon_x + icon_size // 2
-  dot_cy = icon_y + int(icon_size * 0.3)
-  draw.ellipse(
-      [dot_cx - dot_r, dot_cy - dot_r, dot_cx + dot_r, dot_cy + dot_r],
-      fill=text_color,
-  )
-
-  line_x = dot_cx
-  line_y1 = icon_y + int(icon_size * 0.45)
-  line_y2 = icon_y + int(icon_size * 0.75)
-  draw.line(
-      [(line_x, line_y1), (line_x, line_y2)],
-      fill=text_color,
-      width=stroke_w,
-  )
-
-  # Draw text next to icon with 2px gap
-  text_x = icon_x + icon_size + gap
+  # Center text inside the padded box.
+  text_x = (badge_w - text_w) // 2 - bbox[0]
   text_y = (badge_h - text_h) // 2 - bbox[1]
   draw.text((text_x, text_y), text, font=font, fill=text_color)
 
@@ -320,7 +286,7 @@ def embed_watermark_image(
   """Embeds an AI watermark badge on an image per YouTube UX specifications.
 
   Overlays a semi-transparent visual disclosure badge (12px Roboto Medium
-  "AI" label with a circled 'i' info icon on a 60% opacity black pill
+  "AI" label with 8px padding on a 60% opacity black rounded rectangle
   background) onto an image file or PIL Image instance.
 
   Args:

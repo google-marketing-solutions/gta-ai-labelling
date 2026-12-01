@@ -104,6 +104,31 @@ class WatermarkEmbedderTest(parameterized.TestCase):
     self.assertGreater(badge.width, 0)
     self.assertGreater(badge.height, 0)
 
+    # Rounded corner at (0, 0) is transparent.
+    self.assertEqual(badge.getpixel((0, 0)), (0, 0, 0, 0))
+
+    # Left and right padding strips hold pure 60% black background (no left
+    # info icon drawn inside the padding).
+    mid_y = badge.height // 2
+    self.assertEqual(badge.getpixel((3, mid_y)), (0, 0, 0, 153))
+    self.assertEqual(badge.getpixel((badge.width - 4, mid_y)), (0, 0, 0, 153))
+
+    # Top and bottom padding strips hold pure 60% black background.
+    mid_x = badge.width // 2
+    self.assertEqual(badge.getpixel((mid_x, 3)), (0, 0, 0, 153))
+    self.assertEqual(badge.getpixel((mid_x, badge.height - 4)), (0, 0, 0, 153))
+
+    # Center contains rendered white "AI" text pixels.
+    center_l = badge.crop((6, 6, badge.width - 6, badge.height - 6)).convert(
+        'L'
+    )
+    self.assertGreater(max(center_l.tobytes()), 200)
+
+    # Scaled badge grows proportionally.
+    badge_2x = watermark_embedder._create_ai_watermark_badge(scale=2.0)
+    self.assertGreater(badge_2x.width, badge.width)
+    self.assertGreater(badge_2x.height, badge.height)
+
   @parameterized.named_parameters(
       dict(
           testcase_name='top_left',
